@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from .config import get_settings
-from .database import Base, engine
+from .database import Base, ensure_schema, engine
 from .routers import auth, tasks
 
 
@@ -16,6 +16,7 @@ def init_db(retries: int = 30, delay: float = 2.0) -> None:
     for attempt in range(retries):
         try:
             Base.metadata.create_all(bind=engine)
+            ensure_schema()
             return
         except OperationalError:
             if attempt == retries - 1:
@@ -29,7 +30,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="TaskFlow API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="TaskFlow API", version="1.1.0", lifespan=lifespan)
 
 settings = get_settings()
 app.add_middleware(

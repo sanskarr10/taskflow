@@ -3,172 +3,213 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
   <title>TaskFlow</title>
-  <style>
-    :root { --bg:#f5f6fa; --card:#fff; --text:#1f2430; --muted:#6b7280; --accent:#4f46e5; --border:#e5e7eb; }
-    * { box-sizing: border-box; }
-    body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
-    main { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
-    h1 { margin: 0 0 16px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:16px; }
-    input, textarea, select, button { font: inherit; padding: 8px 10px; border:1px solid var(--border); border-radius:8px; }
-    input, textarea { width:100%; margin-bottom:8px; }
-    button { background:var(--accent); color:#fff; border:none; cursor:pointer; }
-    button.secondary { background:#e5e7eb; color:var(--text); }
-    button.danger { background:#dc2626; }
-    .row { display:flex; gap:8px; align-items:center; }
-    .spread { justify-content: space-between; }
-    .task { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; padding:12px 0; border-top:1px solid var(--border); }
-    .task:first-child { border-top:none; }
-    .task h3 { margin:0 0 4px; font-size:16px; }
-    .task p { margin:0; color:var(--muted); font-size:14px; }
-    .done h3 { text-decoration: line-through; color: var(--muted); }
-    .error { color:#dc2626; min-height:20px; font-size:14px; }
-    .hidden { display:none; }
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try { var t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
 </head>
 <body>
-<main>
-  <div class="row spread">
-    <h1>TaskFlow</h1>
-    <button id="logout" class="secondary hidden">Log out</button>
+
+  <!-- ============================== Signed out ============================== -->
+  <main id="auth-view" class="auth hidden">
+    <section class="auth-intro">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>TaskFlow</span></div>
+      <h1>Move every task from to do to done.</h1>
+      <p class="lede">Plan the work, set priorities and due dates, and watch it move through your pipeline.</p>
+      <div class="strip demo" aria-hidden="true">
+        <span class="seg todo" style="flex-grow:5"></span>
+        <span class="seg progress" style="flex-grow:3"></span>
+        <span class="seg done" style="flex-grow:2"></span>
+      </div>
+    </section>
+
+    <section class="auth-panel">
+      <div class="tabs" role="tablist" aria-label="Account">
+        <button id="tab-login" role="tab" aria-selected="true" aria-controls="auth-form">Log in</button>
+        <button id="tab-register" role="tab" aria-selected="false" aria-controls="auth-form">Create account</button>
+      </div>
+      <form id="auth-form" novalidate>
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" minlength="8" required />
+          <p class="hint" id="password-hint" hidden>Use at least 8 characters.</p>
+        </div>
+        <p id="auth-error" class="error" role="alert"></p>
+        <button id="auth-submit" class="btn btn-primary btn-block" type="submit">Log in</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- ============================== Signed in ============================== -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>TaskFlow</span></div>
+
+        <div class="search">
+          <label class="sr-only" for="search">Search tasks</label>
+          <input id="search" type="search" placeholder="Search tasks" autocomplete="off" />
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+
+        <div class="segmented" role="group" aria-label="View">
+          <button id="view-board" aria-pressed="true">Board</button>
+          <button id="view-list" aria-pressed="false">List</button>
+        </div>
+
+        <button id="new-task" class="btn btn-primary">New task</button>
+        <button id="theme" class="btn btn-quiet" aria-label="Switch colour theme">Dark</button>
+        <button id="account" class="btn btn-quiet" aria-haspopup="dialog">Account</button>
+      </div>
+    </header>
+
+    <main class="page">
+      <section class="pipeline" aria-labelledby="pipeline-title">
+        <div class="pipeline-head">
+          <h2 id="pipeline-title">Pipeline</h2>
+          <p id="pipeline-summary" class="muted"></p>
+        </div>
+        <div id="strip" class="strip enter" role="img" aria-label="Task counts by stage"></div>
+        <div id="legend" class="legend"></div>
+      </section>
+
+      <section class="filters" aria-label="Filters">
+        <div class="field inline">
+          <label for="f-priority">Priority</label>
+          <select id="f-priority">
+            <option value="">Any</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+        <div class="field inline">
+          <label for="f-sort">Sort by</label>
+          <select id="f-sort">
+            <option value="created_desc">Newest first</option>
+            <option value="created_asc">Oldest first</option>
+            <option value="due_asc">Due date</option>
+            <option value="priority_desc">Priority</option>
+            <option value="title_asc">Title A to Z</option>
+          </select>
+        </div>
+        <button id="f-overdue" class="chip" aria-pressed="false">Overdue only</button>
+        <div id="f-tags" class="tag-filters" aria-label="Filter by tag"></div>
+        <button id="f-clear" class="link hidden">Clear filters</button>
+      </section>
+
+      <section id="board" class="board" aria-label="Board"></section>
+      <section id="list" class="list hidden" aria-label="Task list"></section>
+    </main>
   </div>
 
-  <section id="auth" class="card">
-    <input id="email" type="email" placeholder="Email" autocomplete="username" />
-    <input id="password" type="password" placeholder="Password (min 8 chars)" autocomplete="current-password" />
-    <div class="row">
-      <button id="login">Log in</button>
-      <button id="register" class="secondary">Register</button>
-    </div>
-    <div id="authError" class="error"></div>
-  </section>
+  <!-- ============================== Task dialog ============================== -->
+  <dialog id="task-dialog" aria-labelledby="task-dialog-title">
+    <form id="task-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="task-dialog-title">New task</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">Close</button>
+      </header>
 
-  <section id="app" class="hidden">
-    <div class="card">
-      <input id="title" placeholder="New task title" />
-      <textarea id="description" rows="2" placeholder="Description (optional)"></textarea>
-      <button id="add">Add task</button>
-      <div id="taskError" class="error"></div>
-    </div>
-    <div class="card">
-      <div class="row spread">
-        <strong>Your tasks</strong>
-        <select id="filter">
-          <option value="">All</option>
-          <option value="todo">To do</option>
-          <option value="in_progress">In progress</option>
-          <option value="done">Done</option>
-        </select>
+      <div class="field">
+        <label for="t-title">Title</label>
+        <input id="t-title" maxlength="200" required />
       </div>
-      <div id="tasks"></div>
+      <div class="field">
+        <label for="t-desc">Description</label>
+        <textarea id="t-desc" rows="3" maxlength="5000"></textarea>
+      </div>
+
+      <div class="grid-3">
+        <div class="field">
+          <label for="t-status">Status</label>
+          <select id="t-status">
+            <option value="todo">To do</option>
+            <option value="in_progress">In progress</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="t-priority">Priority</label>
+          <select id="t-priority">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="t-due">Due date</label>
+          <input id="t-due" type="date" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="t-tag-input">Tags</label>
+        <div id="t-tags" class="tag-input">
+          <input id="t-tag-input" maxlength="24" placeholder="Type a tag and press Enter" autocomplete="off" />
+        </div>
+        <p class="hint">Up to 8 tags.</p>
+      </div>
+
+      <p id="task-error" class="error" role="alert"></p>
+
+      <footer class="dialog-foot">
+        <button type="button" id="t-delete" class="btn btn-danger-quiet hidden">Delete task</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-quiet" data-close>Cancel</button>
+        <button type="submit" id="t-save" class="btn btn-primary">Add task</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ============================== Account dialog ============================== -->
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <div>
+      <header class="dialog-head">
+        <h2 id="account-title">Account</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">Close</button>
+      </header>
+      <p class="muted" id="account-email"></p>
+
+      <h3>Change password</h3>
+      <form id="password-form" novalidate>
+        <div class="field">
+          <label for="p-current">Current password</label>
+          <input id="p-current" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="field">
+          <label for="p-new">New password</label>
+          <input id="p-new" type="password" autocomplete="new-password" minlength="8" required />
+          <p class="hint">Use at least 8 characters.</p>
+        </div>
+        <p id="password-error" class="error" role="alert"></p>
+        <button type="submit" class="btn btn-primary">Update password</button>
+      </form>
+
+      <h3>Your data</h3>
+      <div class="stack">
+        <button id="export" class="btn btn-quiet">Download tasks as CSV</button>
+        <button id="clear-done" class="btn btn-danger-quiet">Delete all completed tasks</button>
+      </div>
+
+      <footer class="dialog-foot">
+        <button id="logout" class="btn btn-quiet">Log out</button>
+      </footer>
     </div>
-  </section>
-</main>
+  </dialog>
 
-<script>
-const $ = (id) => document.getElementById(id);
-let token = localStorage.getItem("token");
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 
-async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`/api${path}`, { ...options, headers });
-  if (res.status === 401 && token) { logout(); throw new Error("Session expired"); }
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    const detail = Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join(", ") : body.detail;
-    throw new Error(detail || `Request failed (${res.status})`);
-  }
-  return res.status === 204 ? null : res.json();
-}
-
-function show() {
-  const loggedIn = !!token;
-  $("auth").classList.toggle("hidden", loggedIn);
-  $("app").classList.toggle("hidden", !loggedIn);
-  $("logout").classList.toggle("hidden", !loggedIn);
-  if (loggedIn) loadTasks();
-}
-
-function logout() { token = null; localStorage.removeItem("token"); show(); }
-
-async function login() {
-  $("authError").textContent = "";
-  try {
-    const body = new URLSearchParams({ username: $("email").value, password: $("password").value });
-    const data = await api("/auth/login", { method: "POST", body });
-    token = data.access_token;
-    localStorage.setItem("token", token);
-    show();
-  } catch (e) { $("authError").textContent = e.message; }
-}
-
-async function register() {
-  $("authError").textContent = "";
-  try {
-    await api("/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: $("email").value, password: $("password").value }),
-    });
-    await login();
-  } catch (e) { $("authError").textContent = e.message; }
-}
-
-async function loadTasks() {
-  const status = $("filter").value;
-  const tasks = await api(`/tasks${status ? `?status=${status}` : ""}`);
-  const list = $("tasks");
-  list.replaceChildren();
-  if (!tasks.length) { list.textContent = "No tasks yet."; return; }
-  for (const t of tasks) {
-    const el = document.createElement("div");
-    el.className = "task" + (t.status === "done" ? " done" : "");
-    const info = document.createElement("div");
-    const h = document.createElement("h3"); h.textContent = t.title;
-    const p = document.createElement("p"); p.textContent = t.description || "";
-    info.append(h, p);
-
-    const controls = document.createElement("div");
-    controls.className = "row";
-    const sel = document.createElement("select");
-    for (const [v, label] of [["todo", "To do"], ["in_progress", "In progress"], ["done", "Done"]]) {
-      const o = new Option(label, v, false, v === t.status); sel.add(o);
-    }
-    sel.onchange = async () => {
-      await api(`/tasks/${t.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: sel.value }) });
-      loadTasks();
-    };
-    const del = document.createElement("button");
-    del.textContent = "Delete"; del.className = "danger";
-    del.onclick = async () => { await api(`/tasks/${t.id}`, { method: "DELETE" }); loadTasks(); };
-    controls.append(sel, del);
-
-    el.append(info, controls);
-    list.append(el);
-  }
-}
-
-async function addTask() {
-  $("taskError").textContent = "";
-  try {
-    await api("/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: $("title").value, description: $("description").value || null }),
-    });
-    $("title").value = ""; $("description").value = "";
-    loadTasks();
-  } catch (e) { $("taskError").textContent = e.message; }
-}
-
-$("login").onclick = login;
-$("register").onclick = register;
-$("logout").onclick = logout;
-$("add").onclick = addTask;
-$("filter").onchange = loadTasks;
-show();
-</script>
+  <script src="/app.js" defer></script>
 </body>
 </html>

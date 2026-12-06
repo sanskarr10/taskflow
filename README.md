@@ -12,6 +12,16 @@ A task-management web app and REST API that puts a full backend/DevOps stack to 
 | CI/CD | GitHub Actions and Jenkins (test, build, push, deploy) |
 | Cloud / IaC | Terraform on AWS (VPC, EKS, RDS MySQL, ECR); Ansible for VM deploys |
 
+## Features
+
+- **Tasks:** title, description, status (To do, In progress, Done), priority (low, medium, high), due date and up to 8 tags.
+- **Board and list views:** drag cards between columns on the board, or tick tasks off in the list.
+- **Pipeline strip:** shows how work splits across the three stages, with overdue, due today and due this week counts.
+- **Search, filter, sort:** search titles and descriptions, filter by priority, tag or stage, show only overdue tasks, and sort by date, due date, priority or title.
+- **Quality of life:** dark mode, keyboard shortcuts (`/` search, `n` new task), undo after deleting a task, clear all completed tasks.
+- **Account:** change password, download all tasks as CSV.
+- **Existing databases keep working:** columns added in this version are created automatically on startup.
+
 ## Architecture
 
 ```
@@ -34,7 +44,7 @@ docker compose up --build
 cd backend
 pip install -r requirements.txt
 DATABASE_URL=sqlite:///./dev.db uvicorn app.main:app --reload
-pytest -q                   # tests use SQLite, no MySQL needed
+pytest -q                   # 15 tests, use SQLite, no MySQL needed
 ```
 
 ## API
@@ -44,9 +54,14 @@ pytest -q                   # tests use SQLite, no MySQL needed
 | POST | `/api/auth/register` | Create an account (JSON: email, password) |
 | POST | `/api/auth/login` | Get a JWT (form: username=email, password) |
 | GET | `/api/auth/me` | Current user |
-| GET | `/api/tasks?status=&limit=&offset=` | List your tasks |
-| POST | `/api/tasks` | Create a task |
-| GET/PATCH/DELETE | `/api/tasks/{id}` | Read, update, delete |
+| PUT | `/api/auth/password` | Change password (JSON: current_password, new_password) |
+| GET | `/api/tasks` | List tasks. Query: `status`, `priority`, `q`, `overdue`, `today`, `sort`, `limit`, `offset` |
+| POST | `/api/tasks` | Create a task (title, description, status, priority, due_date, tags) |
+| GET/PATCH/DELETE | `/api/tasks/{id}` | Read, update, delete. Send `"due_date": null` to clear a date |
+| GET | `/api/tasks/stats` | Counts by stage, overdue, due today, due this week, completion rate |
+| GET | `/api/tasks/tags` | Your tags with counts |
+| GET | `/api/tasks/export.csv` | Download all tasks as CSV |
+| DELETE | `/api/tasks/completed` | Delete all completed tasks |
 | GET | `/health`, `/ready` | Liveness / readiness probes |
 
 Example:
@@ -89,6 +104,12 @@ ansible-playbook -i ansible/inventory.ini ansible/playbook.yml
 - **GitHub Actions** (`.github/workflows/ci-cd.yml`): runs backend/frontend tests and Terraform validation on every push/PR; on `main` builds and pushes images to GHCR, then deploys to Kubernetes. Required secret: `KUBE_CONFIG` (base64 kubeconfig).
 - **Jenkins** (`Jenkinsfile`): same flow. Required credentials: `ghcr-credentials` (username/password) and `kubeconfig` (secret file).
 
+## Upgrading an existing database
+
+Version 1.1 adds `priority`, `due_date`, `tags` and `completed_at` to the `tasks` table. On startup the backend
+detects an older table and adds the missing columns, so existing data and Docker volumes keep working.
+(`sort` options: `created_desc`, `created_asc`, `due_asc`, `priority_desc`, `title_asc`.)
+
 ## Ideas for next steps
 
-Alembic migrations, refresh tokens, rate limiting, Prometheus metrics, Helm chart, GitOps with Argo CD.
+Alembic migrations (to replace the automatic column upgrade), refresh tokens, login rate limiting, Prometheus metrics, Helm chart, GitOps with Argo CD.
