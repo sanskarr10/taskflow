@@ -8,7 +8,7 @@
   become: true
   vars:
     app_dir: /opt/taskflow
-    repo_url: https://github.com/sanskarr10/taskflow.git
+    repo_url: https://github.com/YOUR_GITHUB_USER/taskflow.git
     repo_version: main
   vars_prompt:
     - name: db_password

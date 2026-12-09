@@ -1,83 +1,76 @@
-# TaskFlow
+# TaskFlow 2.0
 
-A task-management web app and REST API that puts a full backend/DevOps stack to work end to end.
-
-| Layer | Tech |
-|---|---|
-| API | Python, FastAPI, SQLAlchemy, JWT auth (bcrypt) |
-| Database | MySQL 8 |
-| Frontend | Node.js (Express) serving a small JS UI and proxying `/api` |
-| Containers | Docker, Docker Compose |
-| Orchestration | Kubernetes (Deployments, HPA, StatefulSet, Ingress, probes) |
-| CI/CD | GitHub Actions and Jenkins (test, build, push, deploy) |
-| Cloud / IaC | Terraform on AWS (VPC, EKS, RDS MySQL, ECR); Ansible for VM deploys |
+A team task-management app: FastAPI + MySQL backend, dependency-free vanilla-JS frontend served by Express,
+with the delivery tooling around it (Docker, Kubernetes, Terraform, Ansible, GitHub Actions, Jenkins).
 
 ## Features
 
-- **Tasks:** title, description, status (To do, In progress, Done), priority (low, medium, high), due date and up to 8 tags.
-- **Board and list views:** drag cards between columns on the board, or tick tasks off in the list.
-- **Pipeline strip:** shows how work splits across the three stages, with overdue, due today and due this week counts.
-- **Search, filter, sort:** search titles and descriptions, filter by priority, tag or stage, show only overdue tasks, and sort by date, due date, priority or title.
-- **Quality of life:** dark mode, keyboard shortcuts (`/` search, `n` new task), undo after deleting a task, clear all completed tasks.
-- **Account:** change password, download all tasks as CSV.
-- **Existing databases keep working:** columns added in this version are created automatically on startup.
+- **Workspaces and roles.** Every user gets a personal workspace and can create or join more. Roles: viewer, member, admin, owner.
+- **Board and list views** with drag-and-drop, search, assignee/priority/overdue filters, tags, due dates.
+- **Collaboration.** Assignees (workspace members only), task comments, a per-workspace activity feed.
+- **Insights.** Created vs completed chart, workload per person, open work by priority, average cycle time.
+- **Safe concurrent editing.** Tasks carry a version; a stale save returns 409 and the UI offers "Load the latest version".
+- **Security.** JWT with revocable sessions (password change and "sign out everywhere" invalidate old tokens), bcrypt, account lockout, strict CSP, non-members get 404 so ids cannot be probed, CSV export neutralises spreadsheet formulas.
+- **Operations.** Alembic migrations (safe with several replicas starting at once on MySQL), `/health`, `/ready`, Prometheus `/metrics`, JSON logs with `X-Request-ID`.
 
-## Architecture
-
-```
-Browser -> Node/Express frontend (:3000) --/api--> FastAPI backend (:8000) -> MySQL
-```
+| Action | viewer | member | admin | owner |
+|---|:-:|:-:|:-:|:-:|
+| Read tasks, comments, activity | yes | yes | yes | yes |
+| Create/edit tasks, comment | | yes | yes | yes |
+| Delete a task | | own | any | any |
+| Manage members, export CSV, clear completed, rename | | | yes | yes |
+| Delete the workspace | | | | yes |
 
 ## Run locally with Docker Compose
 
 ```bash
-cp .env.example .env        # edit secrets
+cp .env.example .env     # set JWT_SECRET
 docker compose up --build
+# app: http://localhost:3000   API docs: http://localhost:8000/docs
+docker compose --profile monitoring up   # adds Prometheus :9090 and Grafana :3001
 ```
 
-- UI: http://localhost:3000
-- API docs (Swagger): http://localhost:8000/docs
+Migrations run automatically on backend start (`AUTO_MIGRATE=true`). To run them yourself: `cd backend && alembic upgrade head`.
 
 ## Run the backend without Docker (SQLite for quick dev)
 
 ```bash
 cd backend
-pip install -r requirements.txt
-DATABASE_URL=sqlite:///./dev.db uvicorn app.main:app --reload
-pytest -q                   # 15 tests, use SQLite, no MySQL needed
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+python scripts/seed_demo.py          # optional: alice / bob / carol, password demo-password-1
+ruff check . && pytest --cov=app
+cd ../frontend && npm install && npm start && npm test
 ```
 
 ## API
 
-| Method | Path | Description |
-|---|---|---|
-| POST | `/api/auth/register` | Create an account (JSON: email, password) |
-| POST | `/api/auth/login` | Get a JWT (form: username=email, password) |
-| GET | `/api/auth/me` | Current user |
-| PUT | `/api/auth/password` | Change password (JSON: current_password, new_password) |
-| GET | `/api/tasks` | List tasks. Query: `status`, `priority`, `q`, `overdue`, `today`, `sort`, `limit`, `offset` |
-| POST | `/api/tasks` | Create a task (title, description, status, priority, due_date, tags) |
-| GET/PATCH/DELETE | `/api/tasks/{id}` | Read, update, delete. Send `"due_date": null` to clear a date |
-| GET | `/api/tasks/stats` | Counts by stage, overdue, due today, due this week, completion rate |
-| GET | `/api/tasks/tags` | Your tags with counts |
-| GET | `/api/tasks/export.csv` | Download all tasks as CSV |
-| DELETE | `/api/tasks/completed` | Delete all completed tasks |
-| GET | `/health`, `/ready` | Liveness / readiness probes |
+Everything except auth is scoped to a workspace: `/api/workspaces/{id}/...`. Interactive docs at `/docs`.
 
-Example:
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/auth/register`, `/login` | Create account, get token (lockout returns 429 with `Retry-After`) |
+| `GET/PATCH /api/auth/me`, `PUT /password`, `POST /logout-all` | Profile and session control |
+| `GET/POST /api/workspaces`, `GET/PATCH/DELETE /{id}` | Workspaces |
+| `GET/POST /{id}/members`, `PATCH/DELETE /{id}/members/{user}` | Team and roles |
+| `GET /{id}/activity` | Audit feed (`limit`, `offset`, `task_id`) |
+| `GET/POST /{id}/tasks` | List (`status`, `priority`, `assignee`, `q`, `overdue`, `today`, `sort`, `limit`, `offset`) and create |
+| `GET/PATCH/DELETE /{id}/tasks/{task}` | Read, update (send `expected_version`), delete |
+| `GET/POST/DELETE /{id}/tasks/{task}/comments` | Comments |
+| `GET /{id}/tasks/stats`, `/tags`, `/export.csv` | Insights, tag counts, CSV export |
 
-```bash
-curl -X POST localhost:8000/api/auth/register -H 'Content-Type: application/json' \
-  -d '{"email":"me@example.com","password":"password123"}'
-TOKEN=$(curl -s -X POST localhost:8000/api/auth/login -d 'username=me@example.com&password=password123' | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
-curl -X POST localhost:8000/api/tasks -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"title":"Ship it"}'
-```
+This is a breaking change from 1.x (which used `/api/tasks`). Existing databases are migrated automatically and
+each user's old tasks move into their personal workspace.
 
 ## Deploy to Kubernetes
 
 1. Push images (CI does this automatically) and replace `YOUR_GITHUB_USER` in `k8s/20-backend.yaml` and `k8s/30-frontend-ingress.yaml`.
 2. Edit the secrets in `k8s/00-namespace-secrets.yaml` (or create the Secret separately) and the Ingress host.
-3. `kubectl apply -f k8s/`
+3. Set a real `JWT_SECRET` (32+ characters). The backend runs with `ENVIRONMENT=production` and refuses to start with the placeholder, so the pods crash-loop until you do. This is intentional.
+4. `kubectl apply -f k8s/`
+
+The manifests include a PodDisruptionBudget, a NetworkPolicy (only the frontend reaches the API), non-root and read-only-filesystem security contexts, and Prometheus scrape annotations. NetworkPolicy only takes effect if your cluster's CNI enforces it.
 
 ## Provision AWS with Terraform
 
@@ -104,12 +97,7 @@ ansible-playbook -i ansible/inventory.ini ansible/playbook.yml
 - **GitHub Actions** (`.github/workflows/ci-cd.yml`): runs backend/frontend tests and Terraform validation on every push/PR; on `main` builds and pushes images to GHCR, then deploys to Kubernetes. Required secret: `KUBE_CONFIG` (base64 kubeconfig).
 - **Jenkins** (`Jenkinsfile`): same flow. Required credentials: `ghcr-credentials` (username/password) and `kubeconfig` (secret file).
 
-## Upgrading an existing database
+## Not included yet
 
-Version 1.1 adds `priority`, `due_date`, `tags` and `completed_at` to the `tasks` table. On startup the backend
-detects an older table and adds the missing columns, so existing data and Docker volumes keep working.
-(`sort` options: `created_desc`, `created_asc`, `due_asc`, `priority_desc`, `title_asc`.)
-
-## Ideas for next steps
-
-Alembic migrations (to replace the automatic column upgrade), refresh tokens, login rate limiting, Prometheus metrics, Helm chart, GitOps with Argo CD.
+SSO/OIDC, refresh tokens, email invitations, per-IP rate limiting, Helm chart, GitOps. The Docker, Kubernetes,
+Terraform, Ansible and CI files have not been run end to end; backend tests run against SQLite and MariaDB 10.11.

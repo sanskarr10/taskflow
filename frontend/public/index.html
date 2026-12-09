@@ -8,11 +8,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
-  <script>
-    // Apply the saved theme before first paint to avoid a flash.
-    try { var t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
-  </script>
+  <!-- Applies the saved theme before first paint. External file: the Content Security Policy forbids inline scripts. -->
+  <script src="/theme.js"></script>
+  <script type="module" src="/js/app.js"></script>
 </head>
 <body>
 
@@ -21,11 +21,11 @@
     <section class="auth-intro">
       <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>TaskFlow</span></div>
       <h1>Move every task from to do to done.</h1>
-      <p class="lede">Plan the work, set priorities and due dates, and watch it move through your pipeline.</p>
+      <p class="lede">Plan the work with your team, assign owners, set priorities and due dates, and watch it move through your pipeline.</p>
       <div class="strip demo" aria-hidden="true">
-        <span class="seg todo" style="flex-grow:5"></span>
-        <span class="seg progress" style="flex-grow:3"></span>
-        <span class="seg done" style="flex-grow:2"></span>
+        <span class="seg todo"></span>
+        <span class="seg progress"></span>
+        <span class="seg done"></span>
       </div>
     </section>
 
@@ -35,6 +35,10 @@
         <button id="tab-register" role="tab" aria-selected="false" aria-controls="auth-form">Create account</button>
       </div>
       <form id="auth-form" novalidate>
+        <div class="field hidden" id="name-field">
+          <label for="reg-name">Your name</label>
+          <input id="reg-name" name="name" autocomplete="name" maxlength="100" />
+        </div>
         <div class="field">
           <label for="email">Email</label>
           <input id="email" name="email" type="email" autocomplete="username" required />
@@ -56,6 +60,12 @@
       <div class="topbar-inner">
         <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><span>TaskFlow</span></div>
 
+        <div class="ws-picker">
+          <label class="sr-only" for="workspace">Workspace</label>
+          <select id="workspace"></select>
+          <span id="role-badge" class="badge" title="Your role in this workspace"></span>
+        </div>
+
         <div class="search">
           <label class="sr-only" for="search">Search tasks</label>
           <input id="search" type="search" placeholder="Search tasks" autocomplete="off" />
@@ -65,51 +75,68 @@
         <div class="segmented" role="group" aria-label="View">
           <button id="view-board" aria-pressed="true">Board</button>
           <button id="view-list" aria-pressed="false">List</button>
+          <button id="view-insights" aria-pressed="false">Insights</button>
+          <button id="view-activity" aria-pressed="false">Activity</button>
         </div>
 
+        <span class="spacer"></span>
         <button id="new-task" class="btn btn-primary">New task</button>
+        <button id="team" class="btn btn-quiet" aria-haspopup="dialog">Team</button>
         <button id="theme" class="btn btn-quiet" aria-label="Switch colour theme">Dark</button>
         <button id="account" class="btn btn-quiet" aria-haspopup="dialog">Account</button>
       </div>
     </header>
 
     <main class="page">
-      <section class="pipeline" aria-labelledby="pipeline-title">
-        <div class="pipeline-head">
-          <h2 id="pipeline-title">Pipeline</h2>
-          <p id="pipeline-summary" class="muted"></p>
-        </div>
-        <div id="strip" class="strip enter" role="img" aria-label="Task counts by stage"></div>
-        <div id="legend" class="legend"></div>
-      </section>
+      <div id="work-views">
+        <section class="pipeline" aria-labelledby="pipeline-title">
+          <div class="pipeline-head">
+            <h2 id="pipeline-title">Pipeline</h2>
+            <p id="pipeline-summary" class="muted"></p>
+          </div>
+          <div id="strip" class="strip enter" role="img" aria-label="Task counts by stage"></div>
+          <div id="legend" class="legend"></div>
+        </section>
 
-      <section class="filters" aria-label="Filters">
-        <div class="field inline">
-          <label for="f-priority">Priority</label>
-          <select id="f-priority">
-            <option value="">Any</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-        </div>
-        <div class="field inline">
-          <label for="f-sort">Sort by</label>
-          <select id="f-sort">
-            <option value="created_desc">Newest first</option>
-            <option value="created_asc">Oldest first</option>
-            <option value="due_asc">Due date</option>
-            <option value="priority_desc">Priority</option>
-            <option value="title_asc">Title A to Z</option>
-          </select>
-        </div>
-        <button id="f-overdue" class="chip" aria-pressed="false">Overdue only</button>
-        <div id="f-tags" class="tag-filters" aria-label="Filter by tag"></div>
-        <button id="f-clear" class="link hidden">Clear filters</button>
-      </section>
+        <section class="filters" aria-label="Filters">
+          <div class="field inline">
+            <label for="f-assignee">Assignee</label>
+            <select id="f-assignee">
+              <option value="">Anyone</option>
+              <option value="me">Me</option>
+              <option value="unassigned">Unassigned</option>
+            </select>
+          </div>
+          <div class="field inline">
+            <label for="f-priority">Priority</label>
+            <select id="f-priority">
+              <option value="">Any</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+          <div class="field inline">
+            <label for="f-sort">Sort by</label>
+            <select id="f-sort">
+              <option value="created_desc">Newest first</option>
+              <option value="created_asc">Oldest first</option>
+              <option value="due_asc">Due date</option>
+              <option value="priority_desc">Priority</option>
+              <option value="title_asc">Title A to Z</option>
+            </select>
+          </div>
+          <button id="f-overdue" class="chip" aria-pressed="false">Overdue only</button>
+          <div id="f-tags" class="tag-filters" aria-label="Filter by tag"></div>
+          <button id="f-clear" class="link hidden">Clear filters</button>
+        </section>
 
-      <section id="board" class="board" aria-label="Board"></section>
-      <section id="list" class="list hidden" aria-label="Task list"></section>
+        <section id="board" class="board" aria-label="Board"></section>
+        <section id="list" class="list hidden" aria-label="Task list"></section>
+      </div>
+
+      <section id="insights" class="insights hidden" aria-label="Insights"></section>
+      <section id="activity" class="activity hidden" aria-label="Activity"></section>
     </main>
   </div>
 
@@ -154,6 +181,11 @@
       </div>
 
       <div class="field">
+        <label for="t-assignee">Assignee</label>
+        <select id="t-assignee"></select>
+      </div>
+
+      <div class="field">
         <label for="t-tag-input">Tags</label>
         <div id="t-tags" class="tag-input">
           <input id="t-tag-input" maxlength="24" placeholder="Type a tag and press Enter" autocomplete="off" />
@@ -161,13 +193,97 @@
         <p class="hint">Up to 8 tags.</p>
       </div>
 
-      <p id="task-error" class="error" role="alert"></p>
+      <section id="comments" class="comments hidden" aria-labelledby="comments-title">
+        <h3 id="comments-title">Comments</h3>
+        <div id="comments-list"></div>
+        <div id="comment-composer" class="composer">
+          <label class="sr-only" for="comment-body">Add a comment</label>
+          <textarea id="comment-body" rows="2" maxlength="2000" placeholder="Write a comment"></textarea>
+          <button type="button" id="comment-add" class="btn btn-quiet">Add comment</button>
+        </div>
+      </section>
+
+      <div class="error-row">
+        <p id="task-error" class="error" role="alert"></p>
+        <button type="button" id="t-reload" class="link hidden">Load the latest version</button>
+      </div>
 
       <footer class="dialog-foot">
         <button type="button" id="t-delete" class="btn btn-danger-quiet hidden">Delete task</button>
         <span class="spacer"></span>
         <button type="button" class="btn btn-quiet" data-close>Cancel</button>
         <button type="submit" id="t-save" class="btn btn-primary">Add task</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- ============================== Team dialog ============================== -->
+  <dialog id="team-dialog" aria-labelledby="team-title">
+    <div>
+      <header class="dialog-head">
+        <h2 id="team-title">Team</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">Close</button>
+      </header>
+
+      <form id="ws-rename-form" class="inline-form" novalidate>
+        <div class="field">
+          <label for="ws-name">Workspace name</label>
+          <input id="ws-name" maxlength="80" required />
+        </div>
+        <button type="submit" class="btn btn-quiet" id="ws-rename">Rename</button>
+      </form>
+
+      <h3>Members</h3>
+      <div id="members" class="members"></div>
+
+      <form id="member-add-form" class="inline-form" novalidate>
+        <div class="field">
+          <label for="m-email">Add someone by email</label>
+          <input id="m-email" type="email" autocomplete="off" placeholder="name@company.com" />
+        </div>
+        <div class="field narrow">
+          <label for="m-role">Role</label>
+          <select id="m-role"></select>
+        </div>
+        <button type="submit" class="btn btn-primary">Add member</button>
+      </form>
+      <p class="hint" id="member-hint">They need an account first. Viewers can read, members can edit, admins manage the team, and owners can also delete the workspace.</p>
+      <p id="team-error" class="error" role="alert"></p>
+
+      <div id="data-section">
+        <h3>Workspace data</h3>
+        <div class="stack">
+          <button id="export" class="btn btn-quiet">Download tasks as CSV</button>
+          <button id="clear-done" class="btn btn-danger-quiet">Delete all completed tasks</button>
+        </div>
+      </div>
+
+      <footer class="dialog-foot">
+        <button type="button" id="leave-ws" class="btn btn-danger-quiet">Leave workspace</button>
+        <button type="button" id="delete-ws" class="btn btn-danger-quiet hidden">Delete workspace</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-quiet" data-close>Done</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <!-- ============================== Workspace dialog ============================== -->
+  <dialog id="workspace-dialog" aria-labelledby="workspace-dialog-title">
+    <form id="workspace-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="workspace-dialog-title">New workspace</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">Close</button>
+      </header>
+      <div class="field">
+        <label for="new-ws-name">Workspace name</label>
+        <input id="new-ws-name" maxlength="80" required />
+        <p class="hint">A workspace keeps one team's tasks, members and history together.</p>
+      </div>
+      <p id="workspace-error" class="error" role="alert"></p>
+      <footer class="dialog-foot">
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-quiet" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Create workspace</button>
       </footer>
     </form>
   </dialog>
@@ -181,6 +297,15 @@
       </header>
       <p class="muted" id="account-email"></p>
 
+      <h3>Display name</h3>
+      <form id="name-form" class="inline-form" novalidate>
+        <div class="field">
+          <label class="sr-only" for="acc-name">Display name</label>
+          <input id="acc-name" maxlength="100" autocomplete="name" />
+        </div>
+        <button type="submit" class="btn btn-quiet">Save name</button>
+      </form>
+
       <h3>Change password</h3>
       <form id="password-form" novalidate>
         <div class="field">
@@ -190,16 +315,15 @@
         <div class="field">
           <label for="p-new">New password</label>
           <input id="p-new" type="password" autocomplete="new-password" minlength="8" required />
-          <p class="hint">Use at least 8 characters.</p>
+          <p class="hint">Use at least 8 characters. Changing it signs you out on your other devices.</p>
         </div>
         <p id="password-error" class="error" role="alert"></p>
         <button type="submit" class="btn btn-primary">Update password</button>
       </form>
 
-      <h3>Your data</h3>
+      <h3>Sessions</h3>
       <div class="stack">
-        <button id="export" class="btn btn-quiet">Download tasks as CSV</button>
-        <button id="clear-done" class="btn btn-danger-quiet">Delete all completed tasks</button>
+        <button id="logout-all" class="btn btn-quiet">Log out of all devices</button>
       </div>
 
       <footer class="dialog-foot">
@@ -209,7 +333,5 @@
   </dialog>
 
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
-
-  <script src="/app.js" defer></script>
 </body>
 </html>

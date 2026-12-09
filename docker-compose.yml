@@ -21,6 +21,7 @@ services:
     environment:
       DATABASE_URL: mysql+pymysql://taskflow:${DB_PASSWORD:-taskflow}@db:3306/taskflow
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
     depends_on:
       db:
         condition: service_healthy
@@ -36,6 +37,25 @@ services:
       - backend
     ports:
       - "3000:3000"
+
+  # Optional: docker compose --profile monitoring up
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on: [backend]
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:11.3.1
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3001:3000"
+    depends_on: [prometheus]
 
 volumes:
   db_data:
